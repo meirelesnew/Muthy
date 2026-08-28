@@ -20,8 +20,9 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-const { FFmpeg } = FFmpegWASM;
-const { fetchFile, toBlobURL } = FFmpegUtil;
+// Substituição: usar a API oficial do pacote @ffmpeg/ffmpeg (createFFmpeg / fetchFile / FS / run)
+// Observação: index.html carrega o UMD que expõe o objeto global `FFmpeg` com createFFmpeg e fetchFile.
+const { createFFmpeg, fetchFile } = FFmpeg;
 
 let ffmpeg = null;
 let isEngineReady = false;
@@ -55,10 +56,10 @@ const downloadZipBtn = document.getElementById('downloadZipBtn');
 // Limpeza da memória virtual do FFmpeg
 async function clearVirtualFS() {
   try {
-    const dirFiles = await ffmpeg.readDir('/');
-    for (const file of dirFiles) {
-      if (file.name.startsWith('input.') || file.name.startsWith('parte_')) {
-        await ffmpeg.deleteFile(file.name);
+    const dirFiles = ffmpeg.FS('readdir', '/');
+    for (const name of dirFiles) {
+      if (name.startsWith('input.') || name.startsWith('parte_')) {
+        try { ffmpeg.FS('unlink', name); } catch (e) { /* ignore */ }
       }
     }
   } catch (err) {
@@ -69,60 +70,66 @@ async function clearVirtualFS() {
 // Pré-carregamento do FFmpeg
 async function preloadFFmpeg() {
   try {
-    ffmpeg = new FFmpeg();
+    // corePath compatível com a versão do pacote @ffmpeg/ffmpeg incluido no index.html
+    const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd';
 
-    ffmpeg.on('progress', ({ progress }) => {
-      const pct = Math.min(100, Math.max(0, Math.round(progress * 100)));
-      progressBar.style.width = pct + '%';
-      statusPercent.innerText = pct + '%';
+    ffmpeg = createFFmpeg({
+      log: true,
+      corePath: `${baseURL}/ffmpeg-core.js`
     });
 
-    ffmpeg.on('log', ({ message }) => {
-      if (message.length < 50) logText.innerText = message;
+    ffmpeg.setProgress(({ ratio }) => {
+      const pct = Math.min(100, Math.max(0, Math.round(ratio * 100)));
+      if (progressBar) progressBar.style.width = pct + '%';
+      if (statusPercent) statusPercent.innerText = pct + '%';
     });
 
-    const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
-    await ffmpeg.load({
-      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
+    ffmpeg.setLogger(({ message }) => {
+      if (message && message.length < 200 && logText) logText.innerText = message;
     });
+
+    await ffmpeg.load();
 
     isEngineReady = true;
-    engineDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
-    engineStatus.innerText = 'Motor de vídeo pronto';
+    if (engineDot) engineDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+    if (engineStatus) engineStatus.innerText = 'Motor de vídeo pronto';
 
-    if (currentFile) {
+    if (currentFile && processBtn) {
       processBtn.disabled = false;
       processBtn.innerText = 'Fatiar Vídeo';
     }
   } catch (err) {
     console.error(err);
-    engineDot.className = 'w-2 h-2 rounded-full bg-red-500';
-    engineStatus.innerText = 'Erro ao carregar motor. Recarregue a página.';
+    if (engineDot) engineDot.className = 'w-2 h-2 rounded-full bg-red-500';
+    if (engineStatus) engineStatus.innerText = 'Erro ao carregar motor. Recarregue a página.';
   }
 }
 
 window.addEventListener('DOMContentLoaded', preloadFFmpeg);
 
 // Suporte a Drag & Drop
-dropZone.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  dropZone.classList.add('bg-emerald-100');
-});
+if (dropZone) {
+  dropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropZone.classList.add('bg-emerald-100');
+  });
 
-dropZone.addEventListener('dragleave', () => {
-  dropZone.classList.remove('bg-emerald-100');
-});
+  dropZone.addEventListener('dragleave', () => {
+    dropZone.classList.remove('bg-emerald-100');
+  });
 
-dropZone.addEventListener('drop', (e) => {
-  e.preventDefault();
-  dropZone.classList.remove('bg-emerald-100');
-  if (e.dataTransfer.files.length) handleFileSelected(e.dataTransfer.files[0]);
-});
+  dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropZone.classList.remove('bg-emerald-100');
+    if (e.dataTransfer.files.length) handleFileSelected(e.dataTransfer.files[0]);
+  });
+}
 
-videoInput.addEventListener('change', (e) => {
-  if (e.target.files.length) handleFileSelected(e.target.files[0]);
-});
+if (videoInput) {
+  videoInput.addEventListener('change', (e) => {
+    if (e.target.files.length) handleFileSelected(e.target.files[0]);
+  });
+}
 
 // Seletor de tempo
 timeBtns.forEach(btn => {
@@ -143,26 +150,26 @@ function handleFileSelected(file) {
   }
 
   currentFile = file;
-  videoName.innerText = file.name;
+  if (videoName) videoName.innerText = file.name;
 
   if (file.size > 100 * 1024 * 1024) {
-    sizeWarning.classList.remove('hidden');
+    if (sizeWarning) sizeWarning.classList.remove('hidden');
   } else {
-    sizeWarning.classList.add('hidden');
+    if (sizeWarning) sizeWarning.classList.add('hidden');
   }
 
   const videoUrl = URL.createObjectURL(file);
-  originalVideoPreview.src = videoUrl;
+  if (originalVideoPreview) originalVideoPreview.src = videoUrl;
 
   originalVideoPreview.onloadedmetadata = () => {
     updateEstimates();
-    previewCard.classList.remove('hidden');
-    resultsContainer.classList.add('hidden');
+    if (previewCard) previewCard.classList.remove('hidden');
+    if (resultsContainer) resultsContainer.classList.add('hidden');
 
-    if (isEngineReady) {
+    if (isEngineReady && processBtn) {
       processBtn.disabled = false;
       processBtn.innerText = 'Fatiar Vídeo';
-    } else {
+    } else if (processBtn) {
       processBtn.disabled = true;
       processBtn.innerText = 'Carregando motor...';
     }
@@ -180,132 +187,136 @@ function updateEstimates() {
   const secs = Math.floor(duration % 60);
   const durationFormatted = `${mins > 0 ? mins + 'm ' : ''}${secs}s`;
 
-  videoStats.innerText = `Tamanho: ${sizeMB} MB | Duração: ${durationFormatted}`;
-  estimatedParts.innerText = `Serão geradas aproximadamente ${parts} parte(s) de ${segmentTime}s.`;
+  if (videoStats) videoStats.innerText = `Tamanho: ${sizeMB} MB | Duração: ${durationFormatted}`;
+  if (estimatedParts) estimatedParts.innerText = `Serão geradas aproximadamente ${parts} parte(s) de ${segmentTime}s.`;
 }
 
 // Processamento do vídeo
-processBtn.addEventListener('click', async () => {
-  if (!currentFile || !isEngineReady) return;
+if (processBtn) {
+  processBtn.addEventListener('click', async () => {
+    if (!currentFile || !isEngineReady) return;
 
-  partsList.innerHTML = '';
-  generatedBlobs = [];
-  resultsContainer.classList.add('hidden');
-  statusContainer.classList.remove('hidden');
-  progressBar.style.width = '10%';
-  statusPercent.innerText = '10%';
-  statusText.innerText = 'Lendo arquivo de vídeo...';
+    if (partsList) partsList.innerHTML = '';
+    generatedBlobs = [];
+    if (resultsContainer) resultsContainer.classList.add('hidden');
+    if (statusContainer) statusContainer.classList.remove('hidden');
+    if (progressBar) progressBar.style.width = '10%';
+    if (statusPercent) statusPercent.innerText = '10%';
+    if (statusText) statusText.innerText = 'Lendo arquivo de vídeo...';
 
-  try {
-    await clearVirtualFS();
+    try {
+      await clearVirtualFS();
 
-    const ext = currentFile.name.split('.').pop().toLowerCase() || 'mp4';
-    const inputName = `input.${ext}`;
+      const ext = currentFile.name.split('.').pop().toLowerCase() || 'mp4';
+      const inputName = `input.${ext}`;
 
-    await ffmpeg.writeFile(inputName, await fetchFile(currentFile));
+      // write file into ffmpeg FS
+      ffmpeg.FS('writeFile', inputName, await fetchFile(currentFile));
 
-    statusText.innerText = `Fatiando vídeo em partes de ${segmentTime}s...`;
+      if (statusText) statusText.innerText = `Fatiando vídeo em partes de ${segmentTime}s...`;
 
-    await ffmpeg.exec([
-      '-i', inputName,
-      '-c', 'copy',
-      '-map', '0',
-      '-segment_time', segmentTime.toString(),
-      '-f', 'segment',
-      '-reset_timestamps', '1',
-      'parte_%03d.mp4'
-    ]);
+      await ffmpeg.run(
+        '-i', inputName,
+        '-c', 'copy',
+        '-map', '0',
+        '-segment_time', String(segmentTime),
+        '-f', 'segment',
+        '-reset_timestamps', '1',
+        'parte_%03d.mp4'
+      );
 
-    statusText.innerText = 'Gerando pré-visualizações...';
+      if (statusText) statusText.innerText = 'Gerando pré-visualizações...';
 
-    const dirFiles = await ffmpeg.readDir('/');
-    const partFiles = dirFiles
-      .map(f => f.name)
-      .filter(name => name.startsWith('parte_') && name.endsWith('.mp4'))
-      .sort();
+      const dirFiles = ffmpeg.FS('readdir', '/');
+      const partFiles = dirFiles
+        .filter(name => name.startsWith('parte_') && name.endsWith('.mp4'))
+        .sort();
 
-    resultsContainer.classList.remove('hidden');
+      if (resultsContainer) resultsContainer.classList.remove('hidden');
 
-    for (let i = 0; i < partFiles.length; i++) {
-      const filename = partFiles[i];
-      const data = await ffmpeg.readFile(filename);
-      const blob = new Blob([data.buffer], { type: 'video/mp4' });
-      const videoUrl = URL.createObjectURL(blob);
+      for (let i = 0; i < partFiles.length; i++) {
+        const filename = partFiles[i];
+        const data = ffmpeg.FS('readFile', filename);
+        const blob = new Blob([data.buffer], { type: 'video/mp4' });
+        const videoUrl = URL.createObjectURL(blob);
 
-      generatedBlobs.push({
-        name: `status_parte_${String(i + 1).padStart(2, '0')}.mp4`,
-        blob: blob
-      });
+        generatedBlobs.push({
+          name: `status_parte_${String(i + 1).padStart(2, '0')}.mp4`,
+          blob: blob
+        });
 
-      const card = document.createElement('div');
-      card.className = 'flex flex-col sm:flex-row items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-200 gap-4';
+        const card = document.createElement('div');
+        card.className = 'flex flex-col sm:flex-row items-center justify-between bg-gray-50 p-4 rounded-xl border border-gray-200 gap-4';
 
-      const infoDiv = document.createElement('div');
-      infoDiv.innerHTML = `<div class="font-semibold text-gray-800">Parte ${i + 1} (${segmentTime}s)</div>`;
+        const infoDiv = document.createElement('div');
+        infoDiv.innerHTML = `<div class="font-semibold text-gray-800">Parte ${i + 1} (${segmentTime}s)</div>`;
 
-      const videoPreview = document.createElement('video');
-      videoPreview.src = videoUrl;
-      videoPreview.controls = true;
-      videoPreview.className = 'w-full sm:w-44 h-28 object-cover rounded-lg bg-black';
+        const videoPreview = document.createElement('video');
+        videoPreview.src = videoUrl;
+        videoPreview.controls = true;
+        videoPreview.className = 'w-full sm:w-44 h-28 object-cover rounded-lg bg-black';
 
-      const actionsDiv = document.createElement('div');
-      actionsDiv.className = 'flex gap-2';
+        const actionsDiv = document.createElement('div');
+        actionsDiv.className = 'flex gap-2';
 
-      const downloadBtn = document.createElement('a');
-      downloadBtn.href = videoUrl;
-      downloadBtn.download = `status_parte_${String(i + 1).padStart(2, '0')}.mp4`;
-      downloadBtn.className = 'px-3 py-2 bg-gray-200 text-gray-700 text-sm rounded-lg font-medium';
-      downloadBtn.innerText = 'Baixar';
+        const downloadBtn = document.createElement('a');
+        downloadBtn.href = videoUrl;
+        downloadBtn.download = `status_parte_${String(i + 1).padStart(2, '0')}.mp4`;
+        downloadBtn.className = 'px-3 py-2 bg-gray-200 text-gray-700 text-sm rounded-lg font-medium';
+        downloadBtn.innerText = 'Baixar';
 
-      const shareBtn = document.createElement('button');
-      shareBtn.className = 'px-3 py-2 bg-emerald-600 text-white text-sm rounded-lg font-medium';
-      shareBtn.innerText = 'Compartilhar';
-      shareBtn.onclick = async () => {
-        const shareFile = new File([blob], `status_parte_${i + 1}.mp4`, { type: 'video/mp4' });
-        if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
-          await navigator.share({ files: [shareFile] });
-        } else {
-          alert('Compartilhamento direto não suportado. Use o botão Baixar.');
-        }
-      };
+        const shareBtn = document.createElement('button');
+        shareBtn.className = 'px-3 py-2 bg-emerald-600 text-white text-sm rounded-lg font-medium';
+        shareBtn.innerText = 'Compartilhar';
+        shareBtn.onclick = async () => {
+          const shareFile = new File([blob], `status_parte_${i + 1}.mp4`, { type: 'video/mp4' });
+          if (navigator.canShare && navigator.canShare({ files: [shareFile] })) {
+            await navigator.share({ files: [shareFile] });
+          } else {
+            alert('Compartilhamento direto não suportado. Use o botão Baixar.');
+          }
+        };
 
-      actionsDiv.appendChild(downloadBtn);
-      actionsDiv.appendChild(shareBtn);
-      card.appendChild(infoDiv);
-      card.appendChild(videoPreview);
-      card.appendChild(actionsDiv);
-      partsList.appendChild(card);
+        actionsDiv.appendChild(downloadBtn);
+        actionsDiv.appendChild(shareBtn);
+        card.appendChild(infoDiv);
+        card.appendChild(videoPreview);
+        card.appendChild(actionsDiv);
+        if (partsList) partsList.appendChild(card);
+      }
+
+      if (statusContainer) statusContainer.classList.add('hidden');
+
+    } catch (err) {
+      console.error(err);
+      if (statusText) statusText.innerText = 'Erro ao processar o vídeo.';
+      if (logText) logText.innerText = 'Tente um arquivo menor ou recarregue a página.';
     }
-
-    statusContainer.classList.add('hidden');
-
-  } catch (err) {
-    console.error(err);
-    statusText.innerText = 'Erro ao processar o vídeo.';
-    logText.innerText = 'Tente um arquivo menor ou recarregue a página.';
-  }
-});
+  });
+}
 
 // Download em ZIP
-downloadZipBtn.addEventListener('click', async () => {
-  if (!generatedBlobs.length) return;
+if (downloadZipBtn) {
+  downloadZipBtn.addEventListener('click', async () => {
+    if (!generatedBlobs.length) return;
 
-  const zip = new JSZip();
-  generatedBlobs.forEach(item => {
-    zip.file(item.name, item.blob);
+    const zip = new JSZip();
+    generatedBlobs.forEach(item => {
+      zip.file(item.name, item.blob);
+    });
+
+    downloadZipBtn.innerText = 'Compactando...';
+    downloadZipBtn.disabled = true;
+
+    const zipContent = await zip.generateAsync({ type: 'blob' });
+    const zipUrl = URL.createObjectURL(zipContent);
+
+    const a = document.createElement('a');
+    a.href = zipUrl;
+    a.download = 'whatsapp_status_partes.zip';
+    a.click();
+
+    downloadZipBtn.innerText = '📦 Baixar Tudo (.ZIP)';
+    downloadZipBtn.disabled = false;
   });
-
-  downloadZipBtn.innerText = 'Compactando...';
-  downloadZipBtn.disabled = true;
-
-  const zipContent = await zip.generateAsync({ type: 'blob' });
-  const zipUrl = URL.createObjectURL(zipContent);
-
-  const a = document.createElement('a');
-  a.href = zipUrl;
-  a.download = 'whatsapp_status_partes.zip';
-  a.click();
-
-  downloadZipBtn.innerText = '📦 Baixar Tudo (.ZIP)';
-  downloadZipBtn.disabled = false;
-});
+}
