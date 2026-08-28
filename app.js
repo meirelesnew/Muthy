@@ -53,7 +53,7 @@ async function clearVirtualFS() {
   }
 }
 
-// Pré-carregamento do FFmpeg
+// Pré-carregamento do FFmpeg (com correção do Worker cross-origin)
 async function preloadFFmpeg() {
   try {
     ffmpeg = new FFmpeg();
@@ -68,10 +68,14 @@ async function preloadFFmpeg() {
       if (message.length < 50) logText.innerText = message;
     });
 
-    const baseURL = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd';
+    const ffmpegURL = 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd';
+    const coreURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
+
+    // O classWorkerURL resolve o bloqueio de segurança criando um Blob local
     await ffmpeg.load({
-      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
+      classWorkerURL: await toBlobURL(`${ffmpegURL}/814.ffmpeg.js`, 'text/javascript'),
+      coreURL: await toBlobURL(`${coreURL}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${coreURL}/ffmpeg-core.wasm`, 'application/wasm')
     });
 
     isEngineReady = true;
@@ -184,7 +188,6 @@ processBtn.addEventListener('click', async () => {
   statusText.innerText = 'Lendo arquivo de vídeo...';
 
   try {
-    // Limpeza previa dos arquivos na memoria virtual
     await clearVirtualFS();
 
     const ext = currentFile.name.split('.').pop().toLowerCase() || 'mp4';
