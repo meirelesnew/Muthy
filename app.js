@@ -1,4 +1,17 @@
-// Registra o Service Worker do PWA
+// 1. Polyfill para liberar Web Workers Cross-Origin no GitHub Pages
+const NativeWorker = window.Worker;
+window.Worker = class extends NativeWorker {
+  constructor(scriptURL, options) {
+    if (typeof scriptURL === 'string' && (scriptURL.startsWith('http://') || scriptURL.startsWith('https://'))) {
+      const blob = new Blob([`importScripts("${scriptURL}");`], { type: 'text/javascript' });
+      super(URL.createObjectURL(blob), options);
+    } else {
+      super(scriptURL, options);
+    }
+  }
+};
+
+// 2. Registra o Service Worker do PWA
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js')
@@ -53,7 +66,7 @@ async function clearVirtualFS() {
   }
 }
 
-// Pré-carregamento do FFmpeg (com correção do Worker cross-origin)
+// Pré-carregamento do FFmpeg
 async function preloadFFmpeg() {
   try {
     ffmpeg = new FFmpeg();
@@ -68,14 +81,10 @@ async function preloadFFmpeg() {
       if (message.length < 50) logText.innerText = message;
     });
 
-    const ffmpegURL = 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd';
-    const coreURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
-
-    // O classWorkerURL resolve o bloqueio de segurança criando um Blob local
+    const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd';
     await ffmpeg.load({
-      classWorkerURL: await toBlobURL(`${ffmpegURL}/814.ffmpeg.js`, 'text/javascript'),
-      coreURL: await toBlobURL(`${coreURL}/ffmpeg-core.js`, 'text/javascript'),
-      wasmURL: await toBlobURL(`${coreURL}/ffmpeg-core.wasm`, 'application/wasm')
+      coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
+      wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm')
     });
 
     isEngineReady = true;
