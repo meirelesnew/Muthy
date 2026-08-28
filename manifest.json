@@ -1,0 +1,16 @@
+{
+  "name": "Divisor de Vídeo para WhatsApp",
+  "short_name": "CortaStatus",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f3f4f6",
+  "theme_color": "#10b981",
+  "description": "Fatie vídeos para o Status do WhatsApp e Stories direto no celular.",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/1384/1384060.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

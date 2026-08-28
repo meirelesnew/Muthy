@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Divisor de Vídeo para WhatsApp & Stories</title>
+  <meta name="description" content="Corte seus vídeos em partes de 15, 30 ou 60 segundos direto no seu navegador com total privacidade." />
+
+  <meta property="og:title" content="Divisor de Vídeo para WhatsApp & Stories" />
+  <meta property="og:description" content="Fatie seus vídeos em 15s, 30s ou 60s sem enviar para nenhum servidor." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://meirelesnew.github.io/Whatsapp-status-/" />
+
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#10b981" />
+
+  <!-- Tailwind CSS & FFmpeg -->
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/util.js"></script>
+
+  <!-- JSZip para compactação de arquivos -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+</head>
+<body class="bg-gray-100 text-gray-800 min-h-screen flex flex-col items-center p-4">
+
+  <div class="max-w-2xl w-full bg-white rounded-2xl shadow-lg p-6 my-8">
+    
+    <!-- Cabeçalho com Status do Motor -->
+    <div class="text-center mb-6">
+      <div class="inline-flex items-center gap-2 px-3 py-1 bg-gray-100 rounded-full text-xs text-gray-600 mb-2">
+        <span id="engineDot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+        <span id="engineStatus">Inicializando motor de vídeo...</span>
+      </div>
+      <h1 class="text-2xl font-bold text-emerald-600">Divisor de Vídeo para WhatsApp</h1>
+      <p class="text-gray-500 text-sm mt-1">Divida seu vídeo em partes ideais para o Status ou Stories.</p>
+    </div>
+
+    <!-- Dropzone -->
+    <div id="dropZone" class="border-2 border-dashed border-emerald-400 rounded-xl p-8 text-center bg-emerald-50 hover:bg-emerald-100 transition cursor-pointer mb-6">
+      <input type="file" id="videoInput" accept="video/*" class="hidden" />
+      <label for="videoInput" class="cursor-pointer flex flex-col items-center">
+        <span class="font-semibold text-emerald-800">Clique ou arraste um vídeo aqui</span>
+        <span class="text-xs text-gray-500 mt-1">Suporta MP4, MOV, WEBM e AVI</span>
+      </label>
+    </div>
+
+    <!-- Alerta de Tamanho de Arquivo -->
+    <div id="sizeWarning" class="hidden bg-amber-50 border border-amber-200 text-amber-800 p-3 rounded-xl text-xs mb-6 text-center font-medium">
+      ⚠️ Vídeo grande detectado! O processamento em celulares antigos pode levar mais tempo ou falhar por limitação de memória.
+    </div>
+
+    <!-- Pré-visualização e Seleção de Tempo -->
+    <div id="previewCard" class="hidden bg-gray-50 rounded-xl p-4 border border-gray-200 mb-6 space-y-4">
+      <div class="flex flex-col sm:flex-row items-center gap-4">
+        <video id="originalVideoPreview" class="w-full sm:w-48 h-32 object-cover rounded-lg bg-black" controls></video>
+        <div class="flex-1 space-y-1 text-center sm:text-left">
+          <h3 id="videoName" class="font-semibold text-gray-800 truncate">--</h3>
+          <p id="videoStats" class="text-xs text-gray-500">Tamanho: -- | Duração: --</p>
+          <p id="estimatedParts" class="text-xs font-medium text-emerald-600">Partes estimadas: --</p>
+        </div>
+      </div>
+
+      <!-- Seletor de Duração -->
+      <div>
+        <label class="block text-xs font-semibold text-gray-600 mb-2">Selecione o tamanho de cada parte:</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-time="15" class="time-btn py-2 border rounded-lg font-medium text-sm border-gray-300 bg-white text-gray-700 hover:bg-gray-100">15s (Stories)</button>
+          <button type="button" data-time="30" class="time-btn py-2 border rounded-lg font-medium text-sm border-emerald-500 bg-emerald-50 text-emerald-700 font-bold">30s (WhatsApp)</button>
+          <button type="button" data-time="60" class="time-btn py-2 border rounded-lg font-medium text-sm border-gray-300 bg-white text-gray-700 hover:bg-gray-100">60s (Longo)</button>
+        </div>
+      </div>
+
+      <!-- Botão Ação -->
+      <button id="processBtn" disabled class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-gray-300 disabled:cursor-not-allowed text-white font-bold rounded-xl transition shadow-md">
+        Aguardando motor...
+      </button>
+    </div>
+
+    <!-- Progresso -->
+    <div id="statusContainer" class="hidden mb-6">
+      <div class="flex justify-between text-sm text-gray-600 mb-2 font-medium">
+        <span id="statusText">Iniciando...</span>
+        <span id="statusPercent">0%</span>
+      </div>
+      <div class="w-full bg-gray-200 rounded-full h-3 overflow-hidden mb-2">
+        <div id="progressBar" class="bg-emerald-500 h-3 rounded-full transition-all duration-300" style="width: 0%"></div>
+      </div>
+      <div id="logText" class="text-xs text-gray-400 italic text-center"></div>
+    </div>
+
+    <!-- Resultados -->
+    <div id="resultsContainer" class="hidden">
+      <div class="flex items-center justify-between border-b pb-2 mb-4">
+        <h2 class="text-lg font-bold text-gray-700">Partes Geradas:</h2>
+        <button id="downloadZipBtn" class="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition flex items-center gap-1 shadow-sm">
+          📦 Baixar Tudo (.ZIP)
+        </button>
+      </div>
+      <div id="partsList" class="space-y-4"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
